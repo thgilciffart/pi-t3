@@ -1,0 +1,114 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { candidateFor, desktopLink, importedThread, isInside, piSessionsDir, T3Cli, T3Error, type Exec, type T3Thread } from "./t3.ts";
+
+const OPEN_AND_QUIT = "Open in T3 Code and quit Pi";
+const OPEN = "Open in T3 Code";
+const DONE = "Done";
+
+function openCommand(url: string): [string, string[]] {
+  if (process.platform === "darwin") return ["open", [url]];
+  if (process.platform === "win32") return ["cmd", ["/c", "start", "", url]];
+  return ["xdg-open", [url]];
+}
+
+async function openThread(exec: Exec, thread: T3Thread): Promise<boolean> {
+  const targets = [thread.link && desktopLink(thread.link), thread.link].filter((url): url is string => !!url);
+  for (const url of targets) {
+    const [command, args] = openCommand(url);
+    try {
+      if ((await exec(command, args, { timeout: 15_000 })).code === 0) return true;
+    } catch { /* try the next link */ }
+  }
+  return false;
+}
+
+export async function importCurrentSession(ctx: ExtensionCommandContext, cli: T3Cli, exec: Exec, args = ""): Promise<void> {
+  const flags = new Set(args.trim().split(/\s+/).filter(Boolean));
+  const unknown = [...flags].filter((flag) => flag !== "--open" && flag !== "--no-open");
+  if (unknown.length) throw new T3Error(`Unknown option ${unknown[0]}. Usage: /t3 [--open | --no-open]`);
+
+  if (!ctx.isIdle()) {
+    ctx.ui.notify("Waiting for the current turn to finish before importing...", "info");
+    await ctx.waitForIdle();
+  }
+
+  const sessionFile = ctx.sessionManager.getSessionFile();
+  if (!sessionFile) throw new T3Error("This session is not saved to disk (--no-session), so T3 Code cannot import it.");
+  if (!existsSync(sessionFile)) throw new T3Error("Pi saves a session after the first reply. Send a message, then run /t3 again.");
+  const sessionsDir = piSessionsDir();
+  if (!isInside(resolve(sessionFile), sessionsDir)) {
+    ctx.ui.notify(`T3 Code looks for Pi sessions in ${sessionsDir}, but this session is stored at ${sessionFile}. The import may not find it.`, "warning");
+  }
+  const sessionId = ctx.sessionManager.getSessionId();
+  const cwd = ctx.sessionManager.getCwd?.() ?? ctx.cwd;
+
+  ctx.ui.notify("Importing into T3 Code...", "info");
+  const origin = await cli.serverOrigin();
+  // Scanning refreshes T3's session cache, so a session saved moments ago is visible.
+  const findCandidate = () => cli.withToken(async (token) => candidateFor(cwd, await cli.scan({ origin, token })));
+  let candidate = await findCandidate();
+  if (!candidate) {
+    throw new T3Error(`T3 Code did not find this Pi session. Check that ${sessionFile} is in ${sessionsDir} and that the Pi provider is enabled in T3 Code.`);
+  }
+  if (!candidate.projectId) {
+    const root = candidate.path;
+    if (!ctx.hasUI || !await ctx.ui.confirm("Add a T3 Code project?", `T3 Code has no project for ${root}.\nAdd it as a project?`)) {
+      throw new T3Error(`T3 Code has no project for ${root}. Add one with: t3 project add ${root}`);
+    }
+    await cli.addProject(root);
+    candidate = await findCandidate();
+    if (!candidate?.projectId) throw new T3Error(`T3 Code added ${root} but did not file this session under it.`);
+  }
+  const { projectId, path: workspaceRoot } = candidate as { projectId: string; path: string };
+
+  const existing = importedThread((await cli.listThreads(projectId)) ?? [], sessionId);
+  const result = await cli.withToken((token) => cli.importSessions(projectId, workspaceRoot, { origin, token }));
+  const thread = importedThread((await cli.listThreads(projectId)) ?? [], sessionId);
+  if (!thread) {
+    throw new T3Error(`T3 Code imported ${result.importedCount} session(s) but not this one. Sessions older than 30 days, outside the project, or without messages are skipped.`);
+  }
+  const others = Math.max(0, result.importedCount - (existing ? 0 : 1));
+  const summary = [
+    existing ? `"${thread.title}" is already in T3 Code.` : `Imported "${thread.title}" into T3 Code.`,
+    others ? `T3 Code also imported ${others} other recent session(s) from this project.` : "",
+    thread.link ?? "",
+  ].filter(Boolean).join("\n");
+
+  let choice = flags.has("--open") ? OPEN : flags.has("--no-open") ? DONE : undefined;
+  if (!choice && ctx.hasUI) {
+    choice = await ctx.ui.select(`${summary}\n\nT3 Code continues this same session file. Keep chatting in one place at a time.`, [OPEN_AND_QUIT, OPEN, DONE]);
+  }
+  if (choice === OPEN || choice === OPEN_AND_QUIT) {
+    if (!await openThread(exec, thread)) ctx.ui.notify(`Could not open T3 Code. Open this link: ${thread.link ?? thread.threadId}`, "warning");
+    if (choice === OPEN_AND_QUIT) { ctx.shutdown(); return; }
+  }
+  ctx.ui.notify(summary, "info");
+}
+
+export default function t3Extension(pi: ExtensionAPI): void {
+  let busy = false;
+  const exec: Exec = (command, args, options) => pi.exec(command, args, options);
+  pi.registerCommand("t3", {
+    description: "Import this session into T3 Code and open it there",
+    getArgumentCompletions: (prefix) => {
+      const items = [
+        { value: "--open", label: "--open", description: "Open the thread in T3 Code without asking" },
+        { value: "--no-open", label: "--no-open", description: "Import only" },
+      ].filter((item) => item.value.startsWith(prefix));
+      return items.length ? items : null;
+    },
+    handler: async (args, ctx) => {
+      if (busy) { ctx.ui.notify("An import is already running.", "warning"); return; }
+      busy = true;
+      try {
+        await importCurrentSession(ctx, new T3Cli(exec), exec, args);
+      } catch (error) {
+        ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+      } finally {
+        busy = false;
+      }
+    },
+  });
+}
