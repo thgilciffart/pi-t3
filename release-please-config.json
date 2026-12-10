@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "@thgilciffart/pi-t3",
+      "include-component-in-tag": false,
+      "bump-minor-pre-major": true,
+      "initial-version": "0.1.0"
+    }
+  },
+  "pull-request-header": "This PR updates the package version and release notes.",
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "revert", "section": "Reverts" }
+  ]
+}
