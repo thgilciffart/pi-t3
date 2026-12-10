@@ -1,6 +1,6 @@
 {
   "name": "@thgilciffart/pi-t3",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Import the current Pi session into T3 Code and continue it there.",
   "type": "module",
   "license": "MIT",
