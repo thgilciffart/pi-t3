@@ -24,7 +24,7 @@ Run `/reload` in an open Pi session.
 
 - **Open in T3 Code and quit Pi** opens the thread in the desktop app and exits Pi.
 - **Open in T3 Code** opens the thread and keeps Pi running.
-- **Done** prints the thread link.
+- **Done** keeps Pi running and ends with an **Open in T3 Code** link. Click it to open the thread in the desktop app; no Shift needed.
 
 `--open` and `--no-open` skip the question.
 

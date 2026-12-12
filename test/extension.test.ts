@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "bun:test";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { getCapabilities, setCapabilities } from "@earendil-works/pi-tui";
 import t3Extension, { importCurrentSession } from "../src/index.ts";
 import type { Exec, ScanCandidate, T3Cli, T3Thread } from "../src/t3.ts";
 
@@ -11,7 +12,8 @@ const SESSION = "01a25d25-c57b-71f1-bf3f-e7e775b518e6";
 const thread: T3Thread = { threadId: `import:pi:${SESSION}`, projectId: "proj", title: "Fix the build", settled: true, link: `https://app.t3.codes/threads/env/import:pi:${SESSION}` };
 
 const temporary: string[] = [];
-afterEach(async () => { await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
+const capabilities = getCapabilities();
+afterEach(async () => { setCapabilities(capabilities); await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
 
 async function harness(options: { project?: boolean; alreadyImported?: boolean; importIt?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "pi-t3-ext-"));
@@ -62,6 +64,7 @@ async function harness(options: { project?: boolean; alreadyImported?: boolean; 
 }
 
 test("imports the session, reports other imports, and opens the desktop link", async () => {
+  setCapabilities({ ...capabilities, hyperlinks: true });
   const h = await harness();
   h.selection.push("Open in T3 Code");
   await importCurrentSession(h.ctx, h.cli, h.exec);
@@ -71,6 +74,8 @@ test("imports the session, reports other imports, and opens the desktop link", a
   const summary = h.notices.at(-1)!;
   assert.match(summary.message, /Imported "Fix the build" into T3 Code\./);
   assert.match(summary.message, /also imported 2 other recent session/);
+  assert.ok(summary.message.endsWith(`\x1b]8;;t3code://threads/env/import:pi:${SESSION}\x1b\\Open in T3 Code\x1b]8;;\x1b\\`));
+  assert.doesNotMatch(summary.message, /https:/);
   assert.equal(h.state.shutdown, false);
   assert.deepEqual(h.state.unsettled, [thread.threadId]);
 });
@@ -81,6 +86,17 @@ test("still imports when T3 Code will not unsettle the thread", async () => {
   await importCurrentSession(h.ctx, h.cli, h.exec, "--no-open");
   assert.ok(h.notices.some((n) => n.type === "warning" && /Settled list/.test(n.message)));
   assert.match(h.notices.at(-1)!.message, /Imported "Fix the build"/);
+});
+
+test("shows the desktop link as text where hyperlinks do not work", async () => {
+  setCapabilities({ ...capabilities, hyperlinks: false });
+  const h = await harness();
+  await importCurrentSession(h.ctx, h.cli, h.exec, "--no-open");
+  assert.ok(h.notices.at(-1)!.message.endsWith(`Open in T3 Code: t3code://threads/env/import:pi:${SESSION}`));
+  setCapabilities({ ...capabilities, hyperlinks: true });
+  (h.ctx as any).hasUI = false;
+  await importCurrentSession(h.ctx, h.cli, h.exec, "--no-open");
+  assert.doesNotMatch(h.notices.at(-1)!.message, /\x1b/);
 });
 
 test("open and quit shuts Pi down after opening", async () => {

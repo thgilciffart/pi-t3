@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { getCapabilities, hyperlink } from "@earendil-works/pi-tui";
 import { candidateFor, desktopLink, importedThread, isInside, piSessionsDir, scratchFolder, T3Cli, T3Error, type Exec, type T3Thread } from "./t3.ts";
 
 const OPEN_AND_QUIT = "Open in T3 Code and quit Pi";
@@ -13,8 +14,23 @@ function openCommand(url: string): [string, string[]] {
   return ["xdg-open", [url]];
 }
 
+/** Links that open the thread, the desktop app's first: the https link opens T3's web app in a browser. */
+function threadLinks(thread: T3Thread): string[] {
+  return [thread.link && desktopLink(thread.link), thread.link].filter((url): url is string => !!url);
+}
+
+/**
+ * An "Open in T3 Code" line. Pi opens OSC 8 links on a plain click, while bare URLs need
+ * Shift+click because Pi captures the mouse. Without hyperlink support, shows the URL.
+ */
+function openLine(ctx: ExtensionCommandContext, thread: T3Thread): string {
+  const url = threadLinks(thread)[0];
+  if (!url) return "";
+  return ctx.hasUI && getCapabilities().hyperlinks ? hyperlink("Open in T3 Code", url) : `Open in T3 Code: ${url}`;
+}
+
 async function openThread(exec: Exec, thread: T3Thread): Promise<boolean> {
-  const targets = [thread.link && desktopLink(thread.link), thread.link].filter((url): url is string => !!url);
+  const targets = threadLinks(thread);
   for (const url of targets) {
     const [command, args] = openCommand(url);
     try {
@@ -86,7 +102,6 @@ export async function importCurrentSession(ctx: ExtensionCommandContext, cli: T3
   const summary = [
     existing ? `"${thread.title}" is already in T3 Code.` : `Imported "${thread.title}" into T3 Code.`,
     others ? `T3 Code also imported ${others} other recent session(s) from this project.` : "",
-    thread.link ?? "",
   ].filter(Boolean).join("\n");
 
   let choice = flags.has("--open") ? OPEN : flags.has("--no-open") ? DONE : undefined;
@@ -94,10 +109,10 @@ export async function importCurrentSession(ctx: ExtensionCommandContext, cli: T3
     choice = await ctx.ui.select(`${summary}\n\nT3 Code continues this same session file. Keep chatting in one place at a time.`, [OPEN_AND_QUIT, OPEN, DONE]);
   }
   if (choice === OPEN || choice === OPEN_AND_QUIT) {
-    if (!await openThread(exec, thread)) ctx.ui.notify(`Could not open T3 Code. Open this link: ${thread.link ?? thread.threadId}`, "warning");
+    if (!await openThread(exec, thread)) ctx.ui.notify(`Could not open T3 Code automatically.\n${openLine(ctx, thread)}`, "warning");
     if (choice === OPEN_AND_QUIT) { ctx.shutdown(); return; }
   }
-  ctx.ui.notify(summary, "info");
+  ctx.ui.notify([summary, openLine(ctx, thread)].filter(Boolean).join("\n"), "info");
 }
 
 export default function t3Extension(pi: ExtensionAPI): void {
