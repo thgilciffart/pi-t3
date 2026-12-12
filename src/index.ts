@@ -20,13 +20,18 @@ function threadLinks(thread: T3Thread): string[] {
 }
 
 /**
- * An "Open in T3 Code" line. Pi opens OSC 8 links on a plain click, while bare URLs need
- * Shift+click because Pi captures the mouse. Without hyperlink support, shows the URL.
+ * An "Open in T3 Code" link. Pi opens OSC 8 links on a plain click, while bare URLs need
+ * Shift+click because Pi captures the mouse. Pi dims status text, so the link drops the dim,
+ * takes the theme's accent color and an underline, then restores the dim style.
+ * Without hyperlink support, shows the URL.
  */
-function openLine(ctx: ExtensionCommandContext, thread: T3Thread): string {
+function openLink(ctx: ExtensionCommandContext, thread: T3Thread, tone: "dim" | "warning"): string {
   const url = threadLinks(thread)[0];
   if (!url) return "";
-  return ctx.hasUI && getCapabilities().hyperlinks ? hyperlink("Open in T3 Code", url) : `Open in T3 Code: ${url}`;
+  if (!ctx.hasUI || !getCapabilities().hyperlinks) return `Open in T3 Code: ${url}`;
+  const theme = ctx.ui.theme;
+  const label = theme ? theme.underline(theme.fg("accent", "Open in T3 Code")) : "\x1b[4mOpen in T3 Code\x1b[24m";
+  return `\x1b[22m${hyperlink(label, url)}${theme ? theme.getFgAnsi(tone) : ""}`;
 }
 
 async function openThread(exec: Exec, thread: T3Thread): Promise<boolean> {
@@ -99,20 +104,19 @@ export async function importCurrentSession(ctx: ExtensionCommandContext, cli: T3
     throw new T3Error(`T3 Code imported ${result.importedCount} session(s) but not this one. Sessions older than 30 days, outside the project, or without messages are skipped.`);
   }
   const others = Math.max(0, result.importedCount - (existing ? 0 : 1));
-  const summary = [
-    existing ? `"${thread.title}" is already in T3 Code.` : `Imported "${thread.title}" into T3 Code.`,
-    others ? `T3 Code also imported ${others} other recent session(s) from this project.` : "",
-  ].filter(Boolean).join("\n");
+  const headline = existing ? `"${thread.title}" is already in T3 Code.` : `Imported "${thread.title}" into T3 Code.`;
+  const othersLine = others ? `T3 Code also imported ${others} other recent session(s) from this project.` : "";
+  const summary = [headline, othersLine].filter(Boolean).join("\n");
 
   let choice = flags.has("--open") ? OPEN : flags.has("--no-open") ? DONE : undefined;
   if (!choice && ctx.hasUI) {
     choice = await ctx.ui.select(`${summary}\n\nT3 Code continues this same session file. Keep chatting in one place at a time.`, [OPEN_AND_QUIT, OPEN, DONE]);
   }
   if (choice === OPEN || choice === OPEN_AND_QUIT) {
-    if (!await openThread(exec, thread)) ctx.ui.notify(`Could not open T3 Code automatically.\n${openLine(ctx, thread)}`, "warning");
+    if (!await openThread(exec, thread)) ctx.ui.notify(`Could not open T3 Code automatically. ${openLink(ctx, thread, "warning")}`, "warning");
     if (choice === OPEN_AND_QUIT) { ctx.shutdown(); return; }
   }
-  ctx.ui.notify([summary, openLine(ctx, thread)].filter(Boolean).join("\n"), "info");
+  ctx.ui.notify([`${headline} ${openLink(ctx, thread, "dim")}`.trimEnd(), othersLine].filter(Boolean).join("\n"), "info");
 }
 
 export default function t3Extension(pi: ExtensionAPI): void {

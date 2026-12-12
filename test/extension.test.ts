@@ -34,6 +34,7 @@ async function harness(options: { project?: boolean; alreadyImported?: boolean; 
     shutdown: () => { state.shutdown = true; },
     sessionManager: { getSessionFile: () => sessionFile, getSessionId: () => SESSION, getCwd: () => "/repo/src" },
     ui: {
+      theme: { fg: (color: string, text: string) => `<${color}>${text}</${color}>`, underline: (text: string) => `<u>${text}</u>`, getFgAnsi: (color: string) => `<${color}>` },
       notify: (message: string, type: string) => { notices.push({ message, type }); },
       confirm: async (title: string) => { confirms.push(title); return true; },
       select: async (_title: string, options: string[]) => { selects.push(options); return selection.shift(); },
@@ -72,9 +73,10 @@ test("imports the session, reports other imports, and opens the desktop link", a
   assert.deepEqual(h.selects[0], ["Open in T3 Code and quit Pi", "Open in T3 Code", "Done"]);
   assert.deepEqual(h.opened, [`t3code://threads/env/import:pi:${SESSION}`]);
   const summary = h.notices.at(-1)!;
-  assert.match(summary.message, /Imported "Fix the build" into T3 Code\./);
-  assert.match(summary.message, /also imported 2 other recent session/);
-  assert.ok(summary.message.endsWith(`\x1b]8;;t3code://threads/env/import:pi:${SESSION}\x1b\\Open in T3 Code\x1b]8;;\x1b\\`));
+  const [headline, othersLine] = summary.message.split("\n");
+  assert.ok(headline.startsWith(`Imported "Fix the build" into T3 Code. \x1b[22m\x1b]8;;t3code://threads/env/import:pi:${SESSION}\x1b\\`));
+  assert.ok(headline.includes("<u><accent>Open in T3 Code</accent></u>\x1b]8;;\x1b\\<dim>"));
+  assert.match(othersLine, /^T3 Code also imported 2 other recent session/);
   assert.doesNotMatch(summary.message, /https:/);
   assert.equal(h.state.shutdown, false);
   assert.deepEqual(h.state.unsettled, [thread.threadId]);
@@ -92,7 +94,7 @@ test("shows the desktop link as text where hyperlinks do not work", async () => 
   setCapabilities({ ...capabilities, hyperlinks: false });
   const h = await harness();
   await importCurrentSession(h.ctx, h.cli, h.exec, "--no-open");
-  assert.ok(h.notices.at(-1)!.message.endsWith(`Open in T3 Code: t3code://threads/env/import:pi:${SESSION}`));
+  assert.equal(h.notices.at(-1)!.message, `Imported "Fix the build" into T3 Code. Open in T3 Code: t3code://threads/env/import:pi:${SESSION}\nT3 Code also imported 2 other recent session(s) from this project.`);
   setCapabilities({ ...capabilities, hyperlinks: true });
   (h.ctx as any).hasUI = false;
   await importCurrentSession(h.ctx, h.cli, h.exec, "--no-open");
