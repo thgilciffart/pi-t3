@@ -23,6 +23,7 @@ async function harness(options: { project?: boolean; alreadyImported?: boolean; 
   const notices: { message: string; type: string }[] = [];
   const selects: string[][] = [];
   const confirms: string[] = [];
+  const widgets: (string | undefined)[] = [];
   const opened: string[] = [];
   const state = { project: options.project ?? true, imported: options.alreadyImported ?? false, shutdown: false, importArgs: [] as unknown[], unsettled: [] as string[], unsettleFails: false };
   const selection: (string | undefined)[] = [];
@@ -34,10 +35,11 @@ async function harness(options: { project?: boolean; alreadyImported?: boolean; 
     shutdown: () => { state.shutdown = true; },
     sessionManager: { getSessionFile: () => sessionFile, getSessionId: () => SESSION, getCwd: () => "/repo/src" },
     ui: {
-      theme: { fg: (color: string, text: string) => `<${color}>${text}</${color}>`, underline: (text: string) => `<u>${text}</u>`, getFgAnsi: (color: string) => `<${color}>` },
+      theme: { fg: (color: string, text: string) => `<${color}>${text}</${color}>`, getFgAnsi: (color: string) => `<${color}>` },
+      setWidget: (key: string, lines?: string[]) => { assert.equal(key, "pi-t3-progress"); widgets.push(lines?.join("\n")); },
       notify: (message: string, type: string) => { notices.push({ message, type }); },
-      confirm: async (title: string) => { confirms.push(title); return true; },
-      select: async (_title: string, options: string[]) => { selects.push(options); return selection.shift(); },
+      confirm: async (title: string) => { confirms.push(title); assert.equal(widgets.at(-1), undefined); return true; },
+      select: async (_title: string, options: string[]) => { selects.push(options); assert.equal(widgets.at(-1), undefined); return selection.shift(); },
     },
   } as unknown as ExtensionCommandContext;
   const cli = {
@@ -61,7 +63,7 @@ async function harness(options: { project?: boolean; alreadyImported?: boolean; 
     },
   } as unknown as T3Cli;
   const exec: Exec = async (_command, args) => { opened.push(args.at(-1)!); return { stdout: "", stderr: "", code: 0 }; };
-  return { ctx, cli, exec, notices, selects, confirms, opened, state, selection };
+  return { ctx, cli, exec, notices, selects, confirms, widgets, opened, state, selection };
 }
 
 test("imports the session, reports other imports, and opens the desktop link", async () => {
@@ -75,7 +77,7 @@ test("imports the session, reports other imports, and opens the desktop link", a
   const summary = h.notices.at(-1)!;
   const [headline, othersLine] = summary.message.split("\n");
   assert.ok(headline.startsWith(`Imported "Fix the build" into T3 Code. \x1b[22m\x1b]8;;t3code://threads/env/import:pi:${SESSION}\x1b\\`));
-  assert.ok(headline.includes("<u><accent>Open in T3 Code</accent></u>\x1b]8;;\x1b\\<dim>"));
+  assert.ok(headline.includes("<accent>Open in T3 Code</accent>\x1b]8;;\x1b\\<dim>"));
   assert.match(othersLine, /^T3 Code also imported 2 other recent session/);
   assert.doesNotMatch(summary.message, /https:/);
   assert.equal(h.state.shutdown, false);
@@ -99,6 +101,30 @@ test("shows the desktop link as text where hyperlinks do not work", async () => 
   (h.ctx as any).hasUI = false;
   await importCurrentSession(h.ctx, h.cli, h.exec, "--no-open");
   assert.doesNotMatch(h.notices.at(-1)!.message, /\x1b/);
+});
+
+test("shows an animated progress line while importing and removes it", async () => {
+  const h = await harness({ project: false });
+  await importCurrentSession(h.ctx, h.cli, h.exec, "--no-open");
+  assert.deepEqual(h.widgets, ["<dim>Importing into T3 Code.</dim>", undefined, "<dim>Importing into T3 Code.</dim>", undefined]);
+  assert.ok(!h.notices.some((n) => /Importing/.test(n.message)));
+
+  const failing = await harness();
+  (failing.cli as any).importSessions = async () => { throw new Error("T3 went away"); };
+  await assert.rejects(importCurrentSession(failing.ctx, failing.cli, failing.exec), /T3 went away/);
+  assert.equal(failing.widgets.at(-1), undefined);
+});
+
+test("cycles the dots while T3 Code works", async () => {
+  const h = await harness();
+  let finish!: () => void;
+  (h.cli as any).scan = () => new Promise((resolve) => { finish = () => resolve([{ path: "/repo", projectId: "proj", sources: ["pi"] }]); });
+  const run = importCurrentSession(h.ctx, h.cli, h.exec, "--no-open");
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  finish();
+  await run;
+  assert.deepEqual(h.widgets.slice(0, 4), [".", "..", "...", "."].map((dots) => `<dim>Importing into T3 Code${dots}</dim>`));
+  assert.equal(h.widgets.at(-1), undefined);
 });
 
 test("open and quit shuts Pi down after opening", async () => {

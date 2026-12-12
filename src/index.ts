@@ -22,7 +22,7 @@ function threadLinks(thread: T3Thread): string[] {
 /**
  * An "Open in T3 Code" link. Pi opens OSC 8 links on a plain click, while bare URLs need
  * Shift+click because Pi captures the mouse. Pi dims status text, so the link drops the dim,
- * takes the theme's accent color and an underline, then restores the dim style.
+ * takes the theme's accent color, then restores the dim style.
  * Without hyperlink support, shows the URL.
  */
 function openLink(ctx: ExtensionCommandContext, thread: T3Thread, tone: "dim" | "warning"): string {
@@ -30,8 +30,38 @@ function openLink(ctx: ExtensionCommandContext, thread: T3Thread, tone: "dim" | 
   if (!url) return "";
   if (!ctx.hasUI || !getCapabilities().hyperlinks) return `Open in T3 Code: ${url}`;
   const theme = ctx.ui.theme;
-  const label = theme ? theme.underline(theme.fg("accent", "Open in T3 Code")) : "\x1b[4mOpen in T3 Code\x1b[24m";
+  const label = theme ? theme.fg("accent", "Open in T3 Code") : "Open in T3 Code";
   return `\x1b[22m${hyperlink(label, url)}${theme ? theme.getFgAnsi(tone) : ""}`;
+}
+
+const PROGRESS_WIDGET = "pi-t3-progress";
+
+/** A line above the editor whose dots cycle (. .. ...) while T3 Code works. */
+function progress(ctx: ExtensionCommandContext, message: string) {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let announced = false;
+  let dots = 0;
+  const draw = () => ctx.ui.setWidget(PROGRESS_WIDGET, [ctx.ui.theme.fg("dim", message + ".".repeat(dots + 1))]);
+  return {
+    start() {
+      if (!ctx.hasUI) {
+        if (!announced) ctx.ui.notify(`${message}...`, "info");
+        announced = true;
+        return;
+      }
+      if (timer) return;
+      dots = 0;
+      draw();
+      timer = setInterval(() => { dots = (dots + 1) % 3; draw(); }, 400);
+      timer.unref?.();
+    },
+    stop() {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = undefined;
+      ctx.ui.setWidget(PROGRESS_WIDGET, undefined);
+    },
+  };
 }
 
 async function openThread(exec: Exec, thread: T3Thread): Promise<boolean> {
@@ -65,7 +95,23 @@ export async function importCurrentSession(ctx: ExtensionCommandContext, cli: T3
   const sessionId = ctx.sessionManager.getSessionId();
   const cwd = ctx.sessionManager.getCwd?.() ?? ctx.cwd;
 
-  ctx.ui.notify("Importing into T3 Code...", "info");
+  const importing = progress(ctx, "Importing into T3 Code");
+  importing.start();
+  try {
+    await importAndAsk(ctx, cli, exec, flags, { sessionFile, sessionsDir, sessionId, cwd }, importing);
+  } finally {
+    importing.stop();
+  }
+}
+
+async function importAndAsk(
+  ctx: ExtensionCommandContext,
+  cli: T3Cli,
+  exec: Exec,
+  flags: Set<string>,
+  { sessionFile, sessionsDir, sessionId, cwd }: { sessionFile: string; sessionsDir: string; sessionId: string; cwd: string },
+  importing: ReturnType<typeof progress>,
+): Promise<void> {
   const origin = await cli.serverOrigin();
   // Scanning refreshes T3's session cache, so a session saved moments ago is visible.
   const findCandidate = () => cli.withToken(async (token) => candidateFor(cwd, await cli.scan({ origin, token })));
@@ -79,9 +125,11 @@ export async function importCurrentSession(ctx: ExtensionCommandContext, cli: T3
   }
   if (!candidate.projectId) {
     const root = candidate.path;
+    importing.stop();
     if (!ctx.hasUI || !await ctx.ui.confirm("Add a T3 Code project?", `T3 Code has no project for ${root}.\nAdd it as a project?`)) {
       throw new T3Error(`T3 Code has no project for ${root}. Add one with: t3 project add ${root}`);
     }
+    importing.start();
     await cli.addProject(root);
     candidate = await findCandidate();
     if (!candidate?.projectId) throw new T3Error(`T3 Code added ${root} but did not file this session under it.`);
@@ -108,6 +156,7 @@ export async function importCurrentSession(ctx: ExtensionCommandContext, cli: T3
   const othersLine = others ? `T3 Code also imported ${others} other recent session(s) from this project.` : "";
   const summary = [headline, othersLine].filter(Boolean).join("\n");
 
+  importing.stop();
   let choice = flags.has("--open") ? OPEN : flags.has("--no-open") ? DONE : undefined;
   if (!choice && ctx.hasUI) {
     choice = await ctx.ui.select(`${summary}\n\nT3 Code continues this same session file. Keep chatting in one place at a time.`, [OPEN_AND_QUIT, OPEN, DONE]);
