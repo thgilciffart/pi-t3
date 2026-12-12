@@ -8,7 +8,7 @@ import t3Extension, { importCurrentSession } from "../src/index.ts";
 import type { Exec, ScanCandidate, T3Cli, T3Thread } from "../src/t3.ts";
 
 const SESSION = "01a25d25-c57b-71f1-bf3f-e7e775b518e6";
-const thread: T3Thread = { threadId: `import:pi:${SESSION}`, projectId: "proj", title: "Fix the build", link: `https://app.t3.codes/threads/env/import:pi:${SESSION}` };
+const thread: T3Thread = { threadId: `import:pi:${SESSION}`, projectId: "proj", title: "Fix the build", settled: true, link: `https://app.t3.codes/threads/env/import:pi:${SESSION}` };
 
 const temporary: string[] = [];
 afterEach(async () => { await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
@@ -22,7 +22,7 @@ async function harness(options: { project?: boolean; alreadyImported?: boolean; 
   const selects: string[][] = [];
   const confirms: string[] = [];
   const opened: string[] = [];
-  const state = { project: options.project ?? true, imported: options.alreadyImported ?? false, shutdown: false, importArgs: [] as unknown[] };
+  const state = { project: options.project ?? true, imported: options.alreadyImported ?? false, shutdown: false, importArgs: [] as unknown[], unsettled: [] as string[], unsettleFails: false };
   const selection: (string | undefined)[] = [];
   const ctx = {
     cwd: "/repo/src",
@@ -46,6 +46,10 @@ async function harness(options: { project?: boolean; alreadyImported?: boolean; 
       { path: "/", projectId: "home", sources: ["pi"] },
       { path: "/repo", ...(state.project ? { projectId: "proj" } : {}), sources: ["pi"] },
     ],
+    unsettle: async (threadId: string) => {
+      if (state.unsettleFails) throw new Error("boom");
+      state.unsettled.push(threadId);
+    },
     importSessions: async (...args: unknown[]) => {
       state.importArgs = args;
       const fresh = !state.imported && (options.importIt ?? true);
@@ -68,6 +72,15 @@ test("imports the session, reports other imports, and opens the desktop link", a
   assert.match(summary.message, /Imported "Fix the build" into T3 Code\./);
   assert.match(summary.message, /also imported 2 other recent session/);
   assert.equal(h.state.shutdown, false);
+  assert.deepEqual(h.state.unsettled, [thread.threadId]);
+});
+
+test("still imports when T3 Code will not unsettle the thread", async () => {
+  const h = await harness();
+  h.state.unsettleFails = true;
+  await importCurrentSession(h.ctx, h.cli, h.exec, "--no-open");
+  assert.ok(h.notices.some((n) => n.type === "warning" && /Settled list/.test(n.message)));
+  assert.match(h.notices.at(-1)!.message, /Imported "Fix the build"/);
 });
 
 test("open and quit shuts Pi down after opening", async () => {

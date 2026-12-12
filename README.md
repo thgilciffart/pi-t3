@@ -39,7 +39,7 @@ The extension uses T3 Code's built-in session importer, the same one behind T3's
 1. It finds the T3 project T3 Code files this session under. T3 groups sessions by repository, so a project at a parent folder, such as your home directory, does not cover a nested repository. If the repository has no project, `/t3` offers to add one.
 2. It imports the project's recent sessions and opens the thread for this one.
 
-T3's importer works per project. If the project has other unimported Claude Code, Codex, or Pi sessions from the last 30 days, T3 imports them too, and `/t3` reports how many. T3 files imported threads as settled. Running `/t3` again is safe: T3 skips sessions it already imported and opens the existing thread.
+T3's importer works per project. If the project has other unimported Claude Code, Codex, or Pi sessions from the last 30 days, T3 imports them too, and `/t3` reports how many. T3 files imported threads as settled; `/t3` moves the current session's thread back to the inbox and leaves the others settled. Running `/t3` again is safe: T3 skips sessions it already imported and opens the existing thread.
 
 For each run, the extension gets a 5-minute T3 access token with `t3 auth session issue` and revokes it at the end. The token covers only orchestration and file access.
 

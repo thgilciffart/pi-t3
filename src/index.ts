@@ -68,8 +68,17 @@ export async function importCurrentSession(ctx: ExtensionCommandContext, cli: T3
   const { projectId, path: workspaceRoot } = candidate as { projectId: string; path: string };
 
   const existing = importedThread((await cli.listThreads(projectId)) ?? [], sessionId);
-  const result = await cli.withToken((token) => cli.importSessions(projectId, workspaceRoot, { origin, token }));
-  const thread = importedThread((await cli.listThreads(projectId)) ?? [], sessionId);
+  const { result, thread } = await cli.withToken(async (token) => {
+    const result = await cli.importSessions(projectId, workspaceRoot, { origin, token });
+    const thread = importedThread((await cli.listThreads(projectId)) ?? [], sessionId);
+    // T3 files every imported thread as settled. Bring back only this one, since it is the conversation being handed over.
+    if (thread?.settled) {
+      await cli.unsettle(thread.threadId, { origin, token }).catch((error) => {
+        ctx.ui.notify(`The thread is in T3 Code's Settled list: could not move it back (${error instanceof Error ? error.message : String(error)}).`, "warning");
+      });
+    }
+    return { result, thread };
+  });
   if (!thread) {
     throw new T3Error(`T3 Code imported ${result.importedCount} session(s) but not this one. Sessions older than 30 days, outside the project, or without messages are skipped.`);
   }

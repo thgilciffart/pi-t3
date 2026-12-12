@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -11,6 +12,7 @@ export interface T3Thread {
   projectId: string;
   title: string;
   link?: string;
+  settled?: boolean;
 }
 
 export interface ScanCandidate {
@@ -144,6 +146,11 @@ export class T3Cli {
 
   async importSessions(projectId: string, workspaceRoot: string, options: Omit<RpcOptions, "timeoutMs">): Promise<{ importedCount: number; skippedCount: number }> {
     return this.rpc("agentSessions.import", { projectId, expectedWorkspaceRoot: workspaceRoot }, { ...options, timeoutMs: 300_000 });
+  }
+
+  /** Moves a thread back to the inbox, as unsettling it in the app does. */
+  async unsettle(threadId: string, options: Omit<RpcOptions, "timeoutMs">): Promise<void> {
+    await this.rpc("orchestration.dispatchCommand", { type: "thread.unsettle", commandId: randomUUID(), threadId, reason: "user" }, { ...options, timeoutMs: 30_000 });
   }
 }
 

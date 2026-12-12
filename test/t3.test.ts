@@ -91,3 +91,16 @@ test("serverOrigin reads T3 Code's runtime file", async () => {
   await writeFile(join(home, "userdata", "server-runtime.json"), JSON.stringify({ origin: "http://127.0.0.1:4000" }));
   assert.equal(await cli.serverOrigin(), "http://127.0.0.1:4000");
 });
+
+test("unsettle dispatches T3 Code's thread.unsettle command", async () => {
+  const calls: unknown[][] = [];
+  const rpc = (async (...args: unknown[]) => { calls.push(args); return { sequence: 1 }; }) as any;
+  await new T3Cli((async () => ({ stdout: "", stderr: "", code: 0 })) as Exec, "t3", {}, rpc).unsettle("import:pi:abc", { origin: "http://x", token: "tok" });
+  const [method, payload, options] = calls[0] as [string, any, any];
+  assert.equal(method, "orchestration.dispatchCommand");
+  assert.equal(payload.type, "thread.unsettle");
+  assert.equal(payload.threadId, "import:pi:abc");
+  assert.equal(payload.reason, "user");
+  assert.match(payload.commandId, /^[0-9a-f-]{36}$/);
+  assert.equal(options.token, "tok");
+});
