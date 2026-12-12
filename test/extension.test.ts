@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "bun:test";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -97,6 +97,15 @@ test("says when the session was already imported", async () => {
 test("explains when T3 Code skipped this session", async () => {
   const h = await harness({ importIt: false });
   await assert.rejects(importCurrentSession(h.ctx, h.cli, h.exec), /not this one/);
+});
+
+test("explains that T3 Code skips sessions started in the home folder", async () => {
+  const h = await harness();
+  (h.ctx.sessionManager as any).getCwd = () => homedir();
+  (h.cli as any).scan = async () => [{ path: "/repo", projectId: "proj", sources: ["pi"] }];
+  await assert.rejects(importCurrentSession(h.ctx, h.cli, h.exec), /does not import sessions started in your home folder/);
+  (h.ctx.sessionManager as any).getCwd = () => "/elsewhere";
+  await assert.rejects(importCurrentSession(h.ctx, h.cli, h.exec), /did not find this Pi session/);
 });
 
 test("refuses unsaved sessions and unknown options", async () => {

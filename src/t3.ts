@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { callRpc, type RpcOptions } from "./rpc.ts";
 
@@ -38,6 +38,19 @@ export function piSessionsDir(env: NodeJS.ProcessEnv = process.env): string {
 export function isInside(child: string, parent: string): boolean {
   const rel = relative(parent, child);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/**
+ * Mirrors T3 Code's scanner, which treats the home folder, temp folders, Downloads and
+ * T3's own folders as scratch space and never imports sessions started there.
+ */
+export function scratchFolder(cwd: string, env: NodeJS.ProcessEnv = process.env, home = homedir()): string | undefined {
+  const dir = resolve(cwd);
+  if (dir === resolve(home)) return "your home folder";
+  if ([tmpdir(), "/tmp", "/private/tmp"].some((tmp) => dir === resolve(tmp))) return "a temp folder";
+  if (isInside(dir, join(home, "Downloads"))) return "Downloads";
+  if (isInside(dir, t3Home(env))) return "T3 Code's own folder";
+  return undefined;
 }
 
 /** Turns an app.t3.codes thread link into a link the desktop app opens directly. */

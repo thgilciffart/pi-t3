@@ -46,6 +46,7 @@ For each run, the extension gets a 5-minute T3 access token with `t3 auth sessio
 ## Limits
 
 - Pi saves a session after the first reply. `/t3` cannot import an unsaved or `--no-session` session.
+- T3 Code does not import sessions started in your home folder, a temp folder, or `~/Downloads`, even when one of them is a T3 project. Start Pi in a project folder to use `/t3`.
 - T3 Code reads Pi sessions from `~/.pi/agent/sessions`, or from `PI_CODING_AGENT_SESSION_DIR` or `PI_CODING_AGENT_DIR` when set in T3's Pi provider settings. Sessions stored elsewhere, for example with `--session-dir`, are not found.
 - T3 imports the active branch's user and assistant text. Earlier messages may be trimmed in very long sessions. The session file itself stays complete.
 - The extension talks to T3 Code's internal WebSocket API, tested against T3 Code nightly 0.1.16 (December 2026). A T3 update may change it.

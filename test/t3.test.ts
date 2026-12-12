@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "bun:test";
-import { candidateFor, desktopLink, importedThread, piSessionsDir, T3Cli, type Exec } from "../src/t3.ts";
+import { candidateFor, desktopLink, importedThread, piSessionsDir, scratchFolder, T3Cli, type Exec } from "../src/t3.ts";
 
 test("desktopLink converts hosted thread links to the t3code scheme", () => {
   assert.equal(desktopLink("https://app.t3.codes/threads/env-1/import:pi:abc"), "t3code://threads/env-1/import:pi:abc");
@@ -15,6 +15,17 @@ test("piSessionsDir follows Pi's environment overrides", () => {
   assert.equal(piSessionsDir({}), join(homedir(), ".pi", "agent", "sessions"));
   assert.equal(piSessionsDir({ PI_CODING_AGENT_DIR: "/x/agent" }), "/x/agent/sessions");
   assert.equal(piSessionsDir({ PI_CODING_AGENT_DIR: "/x/agent", PI_CODING_AGENT_SESSION_DIR: "/y" }), "/y");
+});
+
+test("scratchFolder matches the folders T3 Code refuses to import from", () => {
+  const env = { T3CODE_HOME: "/h/.t3" };
+  assert.equal(scratchFolder("/h", env, "/h"), "your home folder");
+  assert.equal(scratchFolder("/h/", env, "/h"), "your home folder");
+  assert.equal(scratchFolder("/tmp", env, "/h"), "a temp folder");
+  assert.equal(scratchFolder("/h/Downloads/x", env, "/h"), "Downloads");
+  assert.equal(scratchFolder("/h/.t3/worktrees/a", env, "/h"), "T3 Code's own folder");
+  assert.equal(scratchFolder("/h/code", env, "/h"), undefined);
+  assert.equal(scratchFolder("/tmp/repo", env, "/h"), undefined);
 });
 
 test("candidateFor picks the deepest candidate containing cwd, with or without a project", () => {

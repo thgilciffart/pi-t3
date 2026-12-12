@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { candidateFor, desktopLink, importedThread, isInside, piSessionsDir, T3Cli, T3Error, type Exec, type T3Thread } from "./t3.ts";
+import { candidateFor, desktopLink, importedThread, isInside, piSessionsDir, scratchFolder, T3Cli, T3Error, type Exec, type T3Thread } from "./t3.ts";
 
 const OPEN_AND_QUIT = "Open in T3 Code and quit Pi";
 const OPEN = "Open in T3 Code";
@@ -50,6 +50,10 @@ export async function importCurrentSession(ctx: ExtensionCommandContext, cli: T3
   const findCandidate = () => cli.withToken(async (token) => candidateFor(cwd, await cli.scan({ origin, token })));
   let candidate = await findCandidate();
   if (!candidate) {
+    const scratch = scratchFolder(cwd);
+    if (scratch) {
+      throw new T3Error(`T3 Code does not import sessions started in ${scratch} (${cwd}). Start Pi in a project folder and run /t3 there.`);
+    }
     throw new T3Error(`T3 Code did not find this Pi session. Check that ${sessionFile} is in ${sessionsDir} and that the Pi provider is enabled in T3 Code.`);
   }
   if (!candidate.projectId) {
